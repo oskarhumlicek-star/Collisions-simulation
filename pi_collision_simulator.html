@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pi Collision Simulator</title>
+<style>
+  :root { color-scheme: light; font-family: system-ui, Arial, sans-serif; }
+  body { margin: 0; padding: 24px; background: #f3f5f8; color: #17202b; }
+  main { max-width: 900px; margin: auto; background: white; padding: 22px; border-radius: 18px; box-shadow: 0 8px 30px #17202b12; }
+  h1 { margin: 0 0 6px; font-size: clamp(24px,4vw,34px); }
+  p { color: #536171; }
+  canvas { width: 100%; height: auto; display: block; background: #f8fafc; border: 1px solid #e1e6ed; border-radius: 12px; }
+  .controls { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:16px 0; }
+  button, select { font: inherit; border:1px solid #cbd4df; border-radius:9px; padding:10px 14px; background:white; cursor:pointer; }
+  button.primary { background:#1769aa; color:white; border-color:#1769aa; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  .stat { background:#f3f6fa; padding:13px; border-radius:10px; }
+  .stat span { display:block; color:#617084; font-size:13px; }
+  .stat strong { font-size:24px; font-variant-numeric:tabular-nums; }
+  .note { font-size:13px; line-height:1.5; }
+  label { display:flex; align-items:center; gap:8px; }
+  .friction-info { position:relative; display:inline-flex; align-items:center; justify-content:center;
+    width:17px; height:17px; border:1px solid #8794a5; border-radius:50%;
+    color:#526173; font-size:11px; font-weight:700; font-style:normal; cursor:help; }
+  .friction-info::after { content:attr(data-tooltip); position:absolute; z-index:5; left:50%; bottom:calc(100% + 9px);
+    transform:translateX(-50%) translateY(3px); padding:7px 9px; border-radius:7px;
+    background:#17202b; color:white; font-size:12px; font-weight:500; line-height:1.3;
+    white-space:nowrap; opacity:0; pointer-events:none; transition:opacity .15s ease, transform .15s ease; }
+  .friction-info:hover::after, .friction-info:focus-visible::after { opacity:1; transform:translateX(-50%) translateY(0); }
+  input[type=range] { width:190px; }
+  .mass-options { display:flex; gap:7px; }
+  .mass-option { min-width:54px; padding:10px 13px; color:#17202b; background:#fff; border-color:#cbd4df; opacity:1; }
+  .mass-option[aria-pressed="true"] { background:#dceeff; border-color:#65a9e8; color:#145b96; box-shadow:inset 0 0 0 1px #65a9e8; }
+  #analyze, #analyze:hover, #analyze:focus, #analyze:focus-visible, #analyze:active { background:#f59e0b; color:#ffffff; border:0 !important; outline:0 !important; box-shadow:none !important; -webkit-appearance:none; appearance:none; }
+  #analyze:hover { background:#d97706; }
+  .analysis-panel { display:block; box-sizing:border-box; max-height:0; opacity:0; overflow:hidden; transform:translateY(-12px); margin-top:0; padding:0 16px; border:0 solid transparent; background:#f8fafc; line-height:1.55; pointer-events:none; transition:max-height .55s cubic-bezier(.2,.75,.25,1), opacity .35s ease, transform .45s cubic-bezier(.2,.75,.25,1), margin-top .45s ease, padding .45s ease, border-width .45s ease; }
+  .analysis-panel.open { max-height:1200px; opacity:1; transform:translateY(0); margin-top:14px; padding:16px; border:1px solid #d7e0ea; pointer-events:auto; }
+  .analysis-panel.refresh { animation:analysisRoll .48s cubic-bezier(.2,.75,.25,1); }
+  @keyframes analysisRoll { 0% { opacity:.45; transform:translateY(-10px) scale(.99); } 65% { opacity:1; transform:translateY(2px) scale(1.002); } 100% { opacity:1; transform:translateY(0) scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .analysis-panel, .analysis-panel.refresh { transition:none; animation:none; } }
+  .analysis-panel h2 { margin:0 0 10px; font-size:20px; }
+  .analysis-panel h3 { margin:14px 0 5px; font-size:16px; }
+  .analysis-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:10px; }
+  .analysis-card { background:white; border:1px solid #e1e6ed; border-radius:9px; padding:11px; }
+  .analysis-card strong { display:block; font-size:17px; }
+  .analysis-panel p { margin:7px 0; font-size:14px; }
+  .analysis-panel .small-note { font-size:13px; color:#617084; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pi Collision Simulator</h1>
+  <p>A small block, a much heavier block, and a wall. Change the mass ratio and count every collision.</p>
+  <canvas id="scene" width="900" height="270" aria-label="Two blocks colliding with each other and a wall"></canvas>
+  <div class="controls">
+    <div class="mass-picker">
+      <div style="font-size:14px;color:#536171;margin-bottom:6px">Large block mass (kg)</div>
+      <div class="mass-options" role="group" aria-label="Large block mass">
+        <button type="button" class="mass-option" data-mass="1" aria-pressed="false">1</button>
+        <button type="button" class="mass-option" data-mass="100" aria-pressed="true">100</button>
+        <button type="button" class="mass-option" data-mass="10000" aria-pressed="false">10,000</button>
+        <button type="button" class="mass-option" data-mass="1000000" aria-pressed="false">1,000,000</button>
+      </div>
+    </div>
+    <button class="primary" id="start">▶ Start</button>
+    <button type="button" id="analyze" aria-expanded="false">Analyze</button>
+    <label>Animation speed <input id="speed" type="range" min="1" max="12" value="2"><b id="speedLabel">Very slow</b></label>
+    <label>Friction strength <input id="friction" type="range" min="0" max="4" step="1" value="0"><b id="frictionLabel">None</b><span id="frictionInfo" class="friction-info" tabindex="0" role="img" aria-label="Friction coefficient information" data-tooltip="Coefficient of friction μ = 0">i</span></label>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><span>Collisions so far</span><strong id="count">0</strong></div>
+    <div class="stat"><span>Calculated total collisions</span><strong id="total-count">3</strong></div>
+    <div class="stat"><span>Small block velocity</span><strong id="vsmall">0.000</strong><span>m/s</span></div>
+    <div class="stat"><span>Large block velocity</span><strong id="vlarge">−1.000</strong><span>m/s</span></div>
+  </div>
+  <p class="note" id="model-note">Model assumptions: perfectly elastic collisions, no friction, small block mass = 1 kg, initial large-block velocity = −1 m/s. With no friction, both blocks continue sliding to the right after the final collision.</p>
+  <section class="analysis-panel" id="analysis" aria-live="polite">
+    <h2>Collision analysis</h2>
+    <p id="analysis-intro">Compare the system's initial momentum and kinetic energy with its current values.</p>
+    <div class="analysis-grid">
+      <div class="analysis-card">
+        <h3>Momentum before</h3>
+        <strong id="p-before">—</strong>
+        <span id="dir-before" class="small-note"></span>
+      </div>
+      <div class="analysis-card">
+        <h3>Momentum after all collisions</h3>
+        <strong id="p-after">—</strong>
+        <span id="dir-after" class="small-note"></span>
+      </div>
+      <div class="analysis-card">
+        <h3>Kinetic energy before</h3>
+        <strong id="ke-before">—</strong>
+      </div>
+      <div class="analysis-card">
+        <h3>Kinetic energy after all collisions</h3>
+        <strong id="ke-after">—</strong>
+      </div>
+    </div>
+    <h3>What the results mean</h3>
+    <p id="momentum-explanation"></p>
+    <p id="energy-explanation"></p>
+    <h3>Impulse, collision time and Newton's third law</h3>
+    <p id="third-law-explanation">During a block-to-block impact, each block exerts an equal and opposite force on the other (Newton's third law). These forces act for the same interaction time, so the impulses are equal in magnitude and opposite in direction.</p>
+    <p>The simulation treats collisions as instantaneous, so it does not calculate a real contact duration or peak force. In reality, the blocks deform slightly and the force acts over a short, finite time. A larger momentum change over a shorter time means a larger average force.</p>
+    <p class="small-note">Momentum values use right as positive and left as negative. The wall is external to the two-block system: when a block hits it, the wall/Earth supplies an external impulse, so the blocks' combined momentum can change. If the wall and Earth are included, total momentum is conserved.</p>
+  </section>
+</main>
+<script>
+(() => {
+ const canvas=document.getElementById('scene'),ctx=canvas.getContext('2d');
+ const massButtons=[...document.querySelectorAll('.mass-option')], speedEl=document.getElementById('speed');
+ const frictionEl=document.getElementById('friction');
+ const frictionLabel=document.getElementById('frictionLabel');
+ const frictionInfo=document.getElementById('frictionInfo');
+ const frictionLevels=[0,0.005,0.01,0.02,0.03];
+ const frictionNames=['None','Very low','Low','Medium','High'];
+ const countEl=document.getElementById('count');
+ const totalCountEl=document.getElementById('total-count');
+ const vsEl=document.getElementById('vsmall'),vbEl=document.getElementById('vlarge');
+ const startBtn=document.getElementById('start');
+ const analyzeBtn=document.getElementById('analyze');
+ const analysisPanel=document.getElementById('analysis');
+ analysisPanel.setAttribute('aria-hidden','true');
+ const mSmall=1, baseBlockW=.48;
+ let mLarge=100, selectedMass=100, frictionMu=0, xSmall=1.1, xLarge=3.1, vSmall=0, vLarge=-1;
+ let collisions=0, calculatedTotal=0, adaptiveDuration=1, running=false, finished=false, lastTime=0, raf=0;
+ let viewOffset=0, postRun=false;
+ let audioContext=null, lastSoundTime=0, soundLimiter=null;
+ const wallX=85, scale=125, floorY=205;
+
+ function clickSound(){
+   try {
+     const AudioCtx=window.AudioContext||window.webkitAudioContext;
+     if(!AudioCtx)return;
+     if(!audioContext){
+       audioContext=new AudioCtx();
+       // Hard ceiling: combined collision audio cannot exceed 1.5x
+       // the peak amplitude of one normal collision sound.
+       soundLimiter=audioContext.createWaveShaper();
+       const ceiling=0.055*1.5;
+       const curve=new Float32Array(4096);
+       for(let i=0;i<curve.length;i++){
+         const x=(i/(curve.length-1))*2-1;
+         curve[i]=Math.max(-ceiling,Math.min(ceiling,x));
+       }
+       soundLimiter.curve=curve;
+       soundLimiter.oversample='4x';
+       soundLimiter.connect(audioContext.destination);
+     }
+     if(audioContext.state==='suspended')audioContext.resume();
+     const now=audioContext.currentTime;
+     const gap=now-lastSoundTime;
+     // A lone impact gets a clearer click; rapid sequences are automatically softened.
+     const volume=gap>0.22?0.055:(gap>0.09?0.038:0.024);
+     lastSoundTime=now;
+     const osc=audioContext.createOscillator();
+     const gain=audioContext.createGain();
+     osc.type='sine';
+     osc.frequency.setValueAtTime(900,now);
+     osc.frequency.exponentialRampToValueAtTime(600,now+0.018);
+     gain.gain.setValueAtTime(0.0001,now);
+     gain.gain.exponentialRampToValueAtTime(volume,now+0.0015);
+     gain.gain.exponentialRampToValueAtTime(0.0001,now+0.022);
+     osc.connect(gain);gain.connect(soundLimiter);
+     osc.start(now);osc.stop(now+0.025);
+   } catch(e) { /* Sound is optional; the simulation still works without it. */ }
+ }
+ function direction(v){
+   if(Math.abs(v)<1e-9)return 'not moving (0 m/s)';
+   return v>0?'→ right':'← left';
+ }
+ function magnitude(value,unit){
+   return Math.abs(value).toFixed(4)+' '+unit;
+ }
+ function momentumDirection(value){
+   if(Math.abs(value)<1e-9)return 'No direction (zero momentum)';
+   return value>0?'→ Right':'← Left';
+ }
+ const EPS=1e-10, gravity=9.81;
+ function frictionAcceleration(v,mu=frictionMu){
+   if(mu===0 || Math.abs(v)<EPS)return 0;
+   return -Math.sign(v)*mu*gravity;
+ }
+ function firstContactTime(position,velocity,acceleration,closingDirection){
+   // Solve position + velocity*t + 0.5*acceleration*t^2 = 0.
+   const a=.5*acceleration, b=velocity, c=position;
+   let roots=[];
+   if(Math.abs(a)<1e-14){
+     if(Math.abs(b)>EPS)roots=[-c/b];
+   } else {
+     const d=b*b-4*a*c;
+     if(d>=0){
+       const root=Math.sqrt(d);
+       roots=[(-b-root)/(2*a),(-b+root)/(2*a)];
+     }
+   }
+   return roots.filter(t=>t>EPS && Number.isFinite(t) &&
+     closingDirection*(velocity+acceleration*t)>EPS)
+     .sort((x,y)=>x-y)[0] ?? Infinity;
+ }
+ function nextEvent(){
+   const aS=frictionAcceleration(vSmall), aL=frictionAcceleration(vLarge);
+   let best={t:Infinity,type:null,aS,aL};
+   const consider=(t,type)=>{
+     if(t<best.t)best={t,type,aS,aL};
+   };
+   // Resolve contacts already at the contact surface before looking ahead.
+   // This is essential when a wall impact and a block impact occur at the
+   // same instant (a common edge case for the heavier presets with friction).
+   const contactTol=1e-8, velocityTol=1e-10;
+   const gap=xLarge-(xSmall+baseBlockW);
+   if(xSmall<=contactTol && vSmall < -velocityTol) consider(0,'wall');
+   if(gap<=contactTol && vLarge < vSmall-velocityTol) consider(0,'blocks');
+   const wallTime=firstContactTime(xSmall,vSmall,aS,-1);
+   consider(wallTime,'wall');
+   const blockTime=firstContactTime(Math.max(0,gap),vLarge-vSmall,aL-aS,-1);
+   consider(blockTime,'blocks');
+   if(aS!==0 && vSmall*aS<0)consider(-vSmall/aS,'stopSmall');
+   if(aL!==0 && vLarge*aL<0)consider(-vLarge/aL,'stopLarge');
+   return best;
+ }
+ function advance(dt,aS,aL){
+   xSmall+=vSmall*dt+.5*aS*dt*dt;
+   xLarge+=vLarge*dt+.5*aL*dt*dt;
+   vSmall+=aS*dt;
+   vLarge+=aL*dt;
+ }
+ function applyEvent(type){
+   if(type==='wall'){
+     xSmall=0;
+     vSmall=-vSmall;
+     clickSound();
+   } else if(type==='blocks'){
+     xLarge=xSmall+baseBlockW;
+     const u=vSmall, v=vLarge;
+     vSmall=((mSmall-mLarge)*u+2*mLarge*v)/(mSmall+mLarge);
+     vLarge=(2*mSmall*u+(mLarge-mSmall)*v)/(mSmall+mLarge);
+     clickSound();
+   } else if(type==='stopSmall'){
+     vSmall=0;
+   } else if(type==='stopLarge'){
+     vLarge=0;
+   }
+   if(type==='wall'||type==='blocks')collisions++;
+ }
+ function calculateFinalState(mass,mu){
+   let sx=1.1, lx=3.1, sv=0, lv=-1, count=0;
+   let finalSnapshot={smallVelocity:sv,largeVelocity:lv,collisions:0};
+   let simulatedTime=0;
+   const width=baseBlockW, eps=1e-10;
+   const acc=v=>mu===0||Math.abs(v)<eps?0:-Math.sign(v)*mu*gravity;
+   const rootTime=(pos,vel,a,dir)=>{
+     const aa=.5*a, bb=vel, cc=pos;
+     let rs=[];
+     if(Math.abs(aa)<1e-14){if(Math.abs(bb)>eps)rs=[-cc/bb];}
+     else{
+       const d=bb*bb-4*aa*cc;
+       if(d>=0){const q=Math.sqrt(d);rs=[(-bb-q)/(2*aa),(-bb+q)/(2*aa)];}
+     }
+     return rs.filter(t=>t>eps && dir*(vel+a*t)>eps).sort((a,b)=>a-b)[0]??Infinity;
+   };
+   for(let guard=0;guard<100000;guard++){
+     const as=acc(sv), al=acc(lv);
+     let t=Infinity,type=null;
+     const offer=(candidate,kind)=>{if(candidate<t){t=candidate;type=kind;}};
+     const gap=lx-(sx+width);
+     const contactTol=1e-8, velocityTol=1e-10;
+     if(sx<=contactTol && sv < -velocityTol) offer(0,'wall');
+     if(gap<=contactTol && lv < sv-velocityTol) offer(0,'blocks');
+     offer(rootTime(sx,sv,as,-1),'wall');
+     offer(rootTime(Math.max(0,gap),lv-sv,al-as,-1),'blocks');
+     if(as!==0&&sv*as<0)offer(-sv/as,'stopSmall');
+     if(al!==0&&lv*al<0)offer(-lv/al,'stopLarge');
+     if(!Number.isFinite(t))break;
+     sx+=sv*t+.5*as*t*t; lx+=lv*t+.5*al*t*t;
+     sv+=as*t; lv+=al*t;
+     simulatedTime+=t;
+     if(type==='wall'){sx=0;sv=-sv;count++;}
+     else if(type==='blocks'){
+       lx=sx+width;
+       const u=sv,v=lv;
+       sv=((mSmall-mass)*u+2*mass*v)/(mSmall+mass);
+       lv=(2*mSmall*u+(mass-mSmall)*v)/(mSmall+mass);
+       count++;
+     } else if(type==='stopSmall') sv=0;
+     else if(type==='stopLarge') lv=0;
+     if(type==='wall'||type==='blocks'){
+       finalSnapshot={smallVelocity:sv,largeVelocity:lv,collisions:count};
+     }
+   }
+   // Report the state immediately after the final collision. Friction may
+   // continue slowing the blocks afterward, but that is not another collision.
+   // Include the visible post-collision travel in the adaptive duration.
+   if(mu===0 && Math.abs(lv)>eps && lx<8) {
+     simulatedTime += Math.max(0,(8-lx)/lv);
+   }
+   return { ...finalSnapshot, totalCollisions: count, totalTime: simulatedTime };
+ }
+ function analyze(animateChange=false){
+   const final=calculateFinalState(mLarge,frictionMu);
+   const pBefore=-mLarge*mSmall;
+   const pAfter=mSmall*final.smallVelocity+mLarge*final.largeVelocity;
+   const keBefore=.5*mLarge;
+   const keAfter=.5*mSmall*final.smallVelocity*final.smallVelocity+
+                 .5*mLarge*final.largeVelocity*final.largeVelocity;
+   document.getElementById('analysis-intro').textContent=
+     'Large block: '+mLarge.toLocaleString()+' kg. Friction coefficient μ = '+frictionMu.toFixed(3)+
+     '. The event-by-event physics calculation predicts '+final.totalCollisions.toLocaleString()+' collisions'+
+     (frictionMu===0?'; this is the frictionless result (3, 31, 314 or 3141 for the selected mass).':'; this count is recalculated from the frictional motion, rather than using the frictionless π-digit formula.')+
+     ' Values compare the initial state with the instant immediately after the final collision (before any later frictional slowing).';
+   document.getElementById('p-before').textContent=magnitude(pBefore,'kg·m/s');
+   document.getElementById('dir-before').textContent='Direction: '+momentumDirection(pBefore);
+   document.getElementById('p-after').textContent=magnitude(pAfter,'kg·m/s');
+   document.getElementById('dir-after').textContent='Direction: '+momentumDirection(pAfter)+
+     ' · Small block: '+direction(final.smallVelocity)+' · Large block: '+direction(final.largeVelocity);
+   document.getElementById('ke-before').textContent=keBefore.toFixed(4)+' J';
+   document.getElementById('ke-after').textContent=keAfter.toFixed(4)+' J';
+   const deltaP=pAfter-pBefore, deltaKE=keAfter-keBefore;
+   document.getElementById('momentum-explanation').textContent=
+     'Momentum is shown as a positive magnitude with direction separately. The two-block system’s momentum changes by '+
+     magnitude(deltaP,'kg·m/s')+' in the '+momentumDirection(deltaP)+
+     ' direction because the wall and floor exert external impulses on the blocks.';
+   const energyPct=keBefore===0?0:100*deltaKE/keBefore;
+   document.getElementById('energy-explanation').textContent=
+     'Initial kinetic energy: '+keBefore.toFixed(4)+' J. Final kinetic energy: '+keAfter.toFixed(4)+
+     ' J. Difference: '+(deltaKE<0?'−':'+')+Math.abs(deltaKE).toFixed(4)+' J ('+
+     energyPct.toFixed(4)+'%). '+
+     (frictionMu===0
+       ?'With zero friction and perfectly elastic impacts, kinetic energy is conserved; any tiny difference is numerical rounding.'
+       :'Friction does negative work between impacts. Some mechanical kinetic energy has already been converted into thermal energy by the time the final collision occurs, so the kinetic energy immediately after that collision is lower. The collision impacts themselves are still modelled as perfectly elastic; friction continues to slow the blocks afterward.');
+   document.getElementById('third-law-explanation').textContent=
+     'For the '+mLarge.toLocaleString()+' kg block and the 1 kg block, Newton’s third law means that during every block-to-block impact each exerts an equal and opposite force on the other. The forces act over the same interaction time, giving equal and opposite impulses. Friction also exerts an external force from the floor on each moving block, reducing its kinetic energy over time.';
+   analysisPanel.classList.add('open');
+   analysisPanel.setAttribute('aria-hidden','false');
+   analyzeBtn.setAttribute('aria-expanded','true');
+   analyzeBtn.textContent='Hide analysis';
+   if(animateChange){
+     analysisPanel.classList.remove('refresh');
+     void analysisPanel.offsetWidth;
+     analysisPanel.classList.add('refresh');
+   }
+ }
+ function reset(){
+   cancelAnimationFrame(raf); running=false; finished=false; postRun=false;
+   mLarge=selectedMass;
+   document.getElementById('model-note').textContent=
+     'Model: perfectly elastic impacts; kinetic floor friction μ = '+frictionMu.toFixed(3)+
+     ' acts on each sliding block (F = μN, deceleration μg). Small block = 1 kg; large block starts at −1 m/s. '+
+     (frictionMu===0?'With no friction, the blocks keep sliding after the final collision.':'Friction converts mechanical energy into thermal energy; a stopped block stays at rest unless another collision moves it.');
+   xSmall=1.1; xLarge=3.1; vSmall=0; vLarge=-1;
+   collisions=0;
+   const prediction=calculateFinalState(mLarge,frictionMu);
+   calculatedTotal=prediction.totalCollisions;
+   adaptiveDuration=Math.max(0.05,prediction.totalTime||0.05);
+   viewOffset=0;
+   startBtn.textContent='▶ Start';
+   draw(); update();
+ }
+ function update(){
+   countEl.textContent=collisions.toLocaleString();
+   totalCountEl.textContent=calculatedTotal.toLocaleString();
+   vsEl.textContent=vSmall.toFixed(3);
+   vbEl.textContent=vLarge.toFixed(3);
+ }
+ function draw(){
+   const w=canvas.width,h=canvas.height;
+   ctx.clearRect(0,0,w,h);
+   // floor and wall
+   ctx.fillStyle='#9aa6b2';ctx.fillRect(0,floorY+8,w,3);
+   ctx.fillStyle='#64748b';ctx.fillRect(wallX-12,65,12,floorY-57);
+   for(let y=70;y<floorY;y+=18){ctx.strokeStyle='#cbd5e1';ctx.beginPath();ctx.moveTo(wallX-12,y);ctx.lineTo(wallX-23,y+10);ctx.stroke();}
+   // Keep the wall fixed in the scene. Shifting the blocks without shifting
+   // the wall makes the small block appear to pass through it at high mass ratios.
+   const smallW=baseBlockW;
+   // Visual size increases with mass. The logarithmic scale keeps even very heavy
+   // blocks visible while making equal-mass blocks exactly the same size.
+   const largeW=baseBlockW*(1+0.38*Math.log10(mLarge/mSmall));
+   const sx=wallX+xSmall*scale, bx=wallX+xLarge*scale;
+   ctx.fillStyle='#168aad';ctx.fillRect(sx,floorY-smallW*scale,smallW*scale,smallW*scale);
+   ctx.fillStyle='#e09a38';ctx.fillRect(bx,floorY-largeW*scale,largeW*scale,largeW*scale);
+   ctx.fillStyle='white';ctx.textAlign='center';ctx.font='bold 15px system-ui';
+   ctx.fillText('1 kg',sx+smallW*scale/2,floorY-smallW*scale/2+5);
+   ctx.fillText(mLarge.toLocaleString()+' kg',bx+largeW*scale/2,floorY-largeW*scale/2+5);
+   ctx.fillStyle='#526173';ctx.font='13px system-ui';
+   ctx.fillText('WALL',wallX-5,48);
+   if(finished){
+     ctx.fillStyle='#526173';ctx.textAlign='right';ctx.fillText(frictionMu>0?'Blocks have stopped':'Both blocks slide away →',w-18,30);
+   }
+ }
+ function frame(now){
+   if(!running)return;
+   const elapsed=Math.min((now-lastTime)/1000,.04);
+   lastTime=now;
+
+   const speedValue=Number(speedEl.value);
+   const factor=speedValue===12?adaptiveDuration/5:(speedValue===11?1.8:speedValue*0.06);
+   let remaining=elapsed*factor;
+   let guard=0;
+   const EPS=1e-10;
+
+   // Process every impact in this frame in chronological order. If there are
+   // no more impacts, the blocks simply travel right and leave the scene.
+   while(remaining>EPS && guard++<50000){
+     const e=nextEvent();
+     if(!e.type || !Number.isFinite(e.t)){
+       if(frictionMu>0 && Math.abs(vSmall)<EPS && Math.abs(vLarge)<EPS){
+         running=false;finished=true;startBtn.textContent='▶ Start';
+         remaining=0;draw();update();return;
+       }
+       postRun=true;
+       advance(remaining,e.aS,e.aL);
+       remaining=0;
+       break;
+     }
+
+     const dt=Math.max(0,e.t);
+     if(dt>remaining){
+       advance(remaining,e.aS,e.aL);
+       remaining=0;
+     } else {
+       advance(dt,e.aS,e.aL);
+       remaining-=dt;
+       if(e.type==='wall') xSmall=0;
+       else if(e.type==='blocks') xLarge=xSmall+baseBlockW;
+       applyEvent(e.type);
+     }
+   }
+
+   // If the safety guard is ever reached, leave the remaining time for the
+   // next animation frame rather than skipping or tunnelling through impacts.
+   update();
+   draw();
+
+   // In the equal-mass case the small block can finish stationary at the wall;
+   // do not wait for a block that has zero velocity to travel off-screen.
+   if(postRun && xLarge>8 && (xSmall>8 || Math.abs(vSmall)<EPS)){
+     running=false;
+     finished=true;
+     startBtn.textContent='▶ Start';
+     draw();
+     return;
+   }
+   raf=requestAnimationFrame(frame);
+ }
+ function start(){
+   if(running){
+     reset();
+     return;
+   }
+   running=true;lastTime=performance.now();startBtn.textContent='■ End (reset)';
+   raf=requestAnimationFrame(frame);
+ }
+ startBtn.addEventListener('click',start);
+ analyzeBtn.addEventListener('click',()=>{
+   if(analysisPanel.classList.contains('open')){
+     analysisPanel.classList.remove('open');
+     analysisPanel.setAttribute('aria-hidden','true');
+     analyzeBtn.setAttribute('aria-expanded','false');
+     analyzeBtn.textContent='Analyze';
+   } else analyze();
+ });
+ frictionEl.addEventListener('input',()=>{
+   const index=Number(frictionEl.value);
+   frictionMu=frictionLevels[index];
+   frictionLabel.textContent=frictionNames[index];
+   frictionInfo.dataset.tooltip='Coefficient of kinetic friction μ = '+frictionMu.toFixed(3);
+   frictionInfo.setAttribute('aria-label','Coefficient of kinetic friction mu equals '+frictionMu.toFixed(3));
+   reset();
+   if(analysisPanel.classList.contains('open'))analyze(true);
+ });
+ massButtons.forEach(button=>button.addEventListener('click',()=>{
+   selectedMass=Number(button.dataset.mass);
+   massButtons.forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
+   reset();
+   if(analysisPanel.classList.contains('open')) analyze(true);
+ }));
+ speedEl.addEventListener('input',()=>{const v=Number(speedEl.value);document.getElementById('speedLabel').textContent=v===12?'Adaptive (5s)':v===11?'Very fast':v<=3?'Very slow':v<=6?'Slow':v<=8?'Medium':'Fast';});
+ reset();
+})();
+</script>
+</body>
+</html>
